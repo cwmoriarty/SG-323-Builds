@@ -1,0 +1,55 @@
+name: Build SG-323 Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: 'Upstream git ref'
+        required: false
+        default: 'main'
+
+jobs:
+  build-windows:
+    name: Build Windows (win32 / x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout upstream SG-323
+        uses: actions/checkout@v4
+        with:
+          repository: greyboxaudio/SG-323
+          ref: ${{ inputs.upstream_ref || 'main' }}
+          submodules: recursive
+
+      - name: Enable bundled AAX SDK
+        shell: pwsh
+        run: |
+          (Get-Content CMakeLists.txt) -replace '# juce_set_aax_sdk_path\(libs/JUCE/modules/juce_audio_plugin_client/AAX/SDK\)', 'juce_set_aax_sdk_path(libs/JUCE/modules/juce_audio_plugin_client/AAX/SDK)' | Set-Content CMakeLists.txt
+
+      - name: Configure CMake
+        shell: pwsh
+        run: |
+          cmake -S . -B build -A x64
+
+      - name: Build AAX, CLAP, LV2, VST3
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target SG323_AAX SG323_CLAP SG323_LV2 SG323_VST3 --parallel
+
+      - name: Package SG323-1.2.0-win32.zip matching v1.0.0 layout
+        shell: pwsh
+        run: |
+          $stage = "win32-stage"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Recurse "build/SG323_artefacts/Release/AAX" "$stage/AAX"
+          Copy-Item -Recurse "build/SG323_artefacts/Release/CLAP" "$stage/CLAP"
+          Copy-Item -Recurse "build/SG323_artefacts/Release/LV2" "$stage/LV2"
+          Copy-Item -Recurse "build/SG323_artefacts/Release/VST3" "$stage/VST3"
+          Compress-Archive -Path "$stage/*" -DestinationPath "SG323-1.2.0-win32.zip" -Force
+          Get-ChildItem SG323-1.2.0-win32.zip
+
+      - name: Upload win32 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SG323-1.2.0-win32
+          path: SG323-1.2.0-win32.zip
+          if-no-files-found: error
